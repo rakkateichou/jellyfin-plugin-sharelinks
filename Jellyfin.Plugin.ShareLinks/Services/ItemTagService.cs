@@ -97,7 +97,8 @@ public sealed class ItemTagService
             changed |= await EnsureTagAsync(target, tag, cancellationToken).ConfigureAwait(false);
         }
 
-        _logger.LogInformation(
+        _logger.Log(
+            changed ? LogLevel.Information : LogLevel.Debug,
             "ShareLinks: ensured tag {Tag} across {Count} item(s) rooted at {ItemId} \"{ItemName}\".",
             tag,
             targets.Count,
@@ -125,7 +126,8 @@ public sealed class ItemTagService
             changed |= await RemoveTagAsync(target, tag, cancellationToken).ConfigureAwait(false);
         }
 
-        _logger.LogInformation(
+        _logger.Log(
+            changed ? LogLevel.Information : LogLevel.Debug,
             "ShareLinks: removed tag {Tag} across {Count} item(s) rooted at {ItemId} \"{ItemName}\".",
             tag,
             targets.Count,

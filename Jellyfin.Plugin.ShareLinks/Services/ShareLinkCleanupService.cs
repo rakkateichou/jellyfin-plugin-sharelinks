@@ -132,12 +132,12 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
         bool force,
         CancellationToken cancellationToken)
     {
-        record.CleanupAttempts += 1;
         var now = DateTimeOffset.UtcNow;
         var shouldExpire = record.ExpiresAtUtc <= now && record.Status is not ShareLinkStatus.Expired and not ShareLinkStatus.Revoked;
         if (shouldExpire)
         {
             record.Status = ShareLinkStatus.Expired;
+            record.CleanedUpAtUtc = null;
         }
 
         var shouldTeardown = force
@@ -147,9 +147,18 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
 
         if (!shouldTeardown)
         {
-            await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
+            await RestoreTagAsync(record, cancellationToken).ConfigureAwait(false);
             return record;
         }
+
+        // Finished links stay in the list as history. Their guest and tags are
+        // gone, so there is nothing left to do for them on every later pass.
+        if (record.CleanedUpAtUtc is not null && !force)
+        {
+            return record;
+        }
+
+        record.CleanupAttempts += 1;
 
         // The share URL carries the raw token, and it is kept on the record only so
         // the dashboard can offer "copy" while the link is still usable. Once the
@@ -178,7 +187,8 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
             _logger.LogWarning(ex, "ShareLinks: failed to delete guest user for record {RecordId}.", record.Id);
         }
 
-        if (!string.IsNullOrWhiteSpace(record.AllowedTag) && !IsTagStillInUse(record, allRecords, now))
+        var tagStillInUse = IsTagStillInUse(record, allRecords, now);
+        if (!string.IsNullOrWhiteSpace(record.AllowedTag) && !tagStillInUse)
         {
             var item = TryGetItem(record.ItemId);
             if (item is not null)
@@ -197,8 +207,41 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
         }
 
         record.CleanupError = errors.Count == 0 ? null : string.Join(" | ", errors);
+        // A failure, or a tag another link still needs, is worth another visit.
+        record.CleanedUpAtUtc = errors.Count == 0 && !tagStillInUse ? now : null;
         await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
         return record;
+    }
+
+    /// <summary>
+    /// A metadata refresh replaces an item's tags with the provider's, share tag
+    /// included. The guest stays signed in but may no longer open the title.
+    /// </summary>
+    private async Task RestoreTagAsync(ShareLinkRecord record, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(record.AllowedTag)
+            || record.Status is not (ShareLinkStatus.Active or ShareLinkStatus.Redeeming or ShareLinkStatus.Redeemed)
+            || TryGetItem(record.ItemId) is not { } item)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await _itemTagService.EnsureTagTreeAsync(item, record.AllowedTag, cancellationToken).ConfigureAwait(false))
+            {
+                _logger.LogWarning("ShareLinks: restored the lost tag of record {RecordId} on \"{ItemName}\".", record.Id, item.Name);
+                if (!record.MetadataTouched)
+                {
+                    record.MetadataTouched = true;
+                    await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "ShareLinks: could not check the tag of record {RecordId}.", record.Id);
+        }
     }
 
     private BaseItem? TryGetItem(string itemId)
