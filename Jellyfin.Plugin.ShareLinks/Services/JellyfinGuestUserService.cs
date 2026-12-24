@@ -24,6 +24,22 @@ public sealed class JellyfinGuestUserService
     /// </summary>
     public const string GuestAppName = "ShareLinks";
 
+    /// <summary>
+    /// The app name guests are signed in under. Jellyfin tells sessions apart by
+    /// app and device id, so it has to be the web client's own: under any other
+    /// name the server sees two guests, one that plays and one that listens, and
+    /// "play the next episode" goes to the one that isn't playing.
+    /// </summary>
+    public const string WebClientAppName = "Jellyfin Web";
+
+    /// <summary>Marks the device ids this plugin hands out.</summary>
+    public const string GuestDevicePrefix = "sharelinks-";
+
+    /// <summary>Whether this plugin created the given device row.</summary>
+    public static bool IsGuestDevice(string? appName, string? deviceId)
+        => string.Equals(appName, GuestAppName, StringComparison.Ordinal)
+            || deviceId?.StartsWith(GuestDevicePrefix, StringComparison.Ordinal) == true;
+
     private readonly IUserManager _userManager;
     private readonly IDeviceManager _deviceManager;
     private readonly ISessionManager _sessionManager;
@@ -200,7 +216,7 @@ public sealed class JellyfinGuestUserService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!string.Equals(device.AppName, GuestAppName, StringComparison.Ordinal))
+            if (!IsGuestDevice(device.AppName, device.DeviceId))
             {
                 continue;
             }

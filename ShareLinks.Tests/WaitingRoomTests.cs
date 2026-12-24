@@ -103,6 +103,32 @@ public sealed class WaitingRoomTests : IDisposable
         Assert.Equal(second.Id.ToString("D"), updated.WatchPartyMediaId);
     }
 
+    // The room can't start the new title before its guests may open it, so that
+    // has to come before tidying up after the old one.
+    [Fact]
+    public async Task ANewTitleIsOpenedBeforeThePreviousOneIsClosed()
+    {
+        var tag = (await CreateWaitingInvite()).AllowedTag!;
+        var first = new Movie { Id = Guid.NewGuid(), Name = "First title" };
+        var second = new Movie { Id = Guid.NewGuid(), Name = "Second title" };
+        string[]? secondTagsWhenClosing = null;
+        string? publishedWhenClosing = null;
+        await _creation.UpdatePartyAsync(_roomId, _creatorId, first, first.Id, default);
+        _library.Setup(value => value.GetItemById(first.Id)).Returns(() =>
+        {
+            secondTagsWhenClosing = second.Tags;
+            publishedWhenClosing = _store.ListAsync().GetAwaiter().GetResult().Single().WatchPartyMediaId;
+            return first;
+        });
+
+        var updated = await _creation.UpdatePartyAsync(_roomId, _creatorId, second, second.Id, default);
+
+        Assert.Contains(tag, secondTagsWhenClosing!);
+        Assert.Equal(second.Id.ToString("D"), publishedWhenClosing);
+        Assert.DoesNotContain(tag, first.Tags);
+        Assert.Null(updated!.PreviousItemId);
+    }
+
     [Fact]
     public async Task AnEmptyCopyRequestCannotClearASelectedTitle()
     {
@@ -146,10 +172,11 @@ public sealed class WaitingRoomTests : IDisposable
         Guid? itemId = hasTitle ? Guid.NewGuid() : null;
         var auth = new AuthenticationResult { User = new UserDto { Id = Guid.NewGuid() }, AccessToken = "test-token" };
         var build = typeof(ShareLinkRedemptionService).GetMethod("BuildBootstrapHtml", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var html = (string)build.Invoke(null, new object?[] { request, auth, itemId, _roomId })!;
+        var html = (string)build.Invoke(null, new object?[] { request, auth, "sharelinks-device", itemId, _roomId })!;
         var redirect = JsonSerializer.Deserialize<string>(Regex.Match(html, @"const redirectUrl = (.+);").Groups[1].Value)!;
         Assert.Contains("jwpRoom=" + _roomId.ToString("D"), redirect);
         Assert.Contains("JwpRoomId: watchPartyRoomId", html);
+        Assert.Contains("localStorage.setItem(\"_deviceId2\", \"sharelinks-device\")", html);
         Assert.Contains("ManualAddress: serverAddress", html);
         Assert.Contains("LastConnectionMode: 2", html);
         Assert.DoesNotContain("LastConnectionMode: 1", html);

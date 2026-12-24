@@ -118,10 +118,13 @@ public sealed class ShareLinkCreationService
                 if (string.IsNullOrWhiteSpace(record.AllowedTag))
                     throw new InvalidOperationException("The guest permission tag is missing.");
 
-                var previousItem = previousId == Guid.Empty ? null : _libraryManager.GetItemById(previousId);
-                if (previousItem is not null)
-                    await _itemTagService.RemoveTagTreeAsync(previousItem, record.AllowedTag, cancellationToken).ConfigureAwait(false);
+                // Left over if an earlier change was interrupted.
+                await CloseTitleAsync(record, record.PreviousItemId, cancellationToken).ConfigureAwait(false);
 
+                // The whole room waits for the new title, so open that first and
+                // close the old one after it. Until that is done the record says
+                // so, and cleanup finishes the job if we don't get to it.
+                record.PreviousItemId = previousId == Guid.Empty ? null : previousId.ToString("D");
                 record.ItemId = item.Id.ToString("D");
                 record.ItemNameSnapshot = item.Name ?? string.Empty;
                 record.WatchPartyMediaId = null;
@@ -137,8 +140,21 @@ public sealed class ShareLinkCreationService
                 record.WatchPartyMediaId = mediaId?.ToString("D");
                 await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
             }
+
+            if (record.PreviousItemId is not null)
+            {
+                await CloseTitleAsync(record, record.PreviousItemId, CancellationToken.None).ConfigureAwait(false);
+                record.PreviousItemId = null;
+                await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return records.FirstOrDefault();
+    }
+
+    private async Task CloseTitleAsync(ShareLinkRecord record, string? itemId, CancellationToken cancellationToken)
+    {
+        if (Guid.TryParse(itemId, out var id) && _libraryManager.GetItemById(id) is { } item)
+            await _itemTagService.RemoveTagTreeAsync(item, record.AllowedTag!, cancellationToken).ConfigureAwait(false);
     }
 }

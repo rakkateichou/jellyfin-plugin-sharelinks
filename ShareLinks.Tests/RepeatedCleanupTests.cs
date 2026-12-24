@@ -71,6 +71,27 @@ public sealed class RepeatedCleanupTests : IDisposable
         _library.VerifyNoOtherCalls();
     }
 
+    // A server restart between opening the party's new title and closing the old
+    // one must not leave the old one open.
+    [Theory]
+    [InlineData(ShareLinkStatus.Redeemed, 1)]
+    [InlineData(ShareLinkStatus.Redeemed, -1)]
+    public async Task ATitleThePartyMovedOnFromIsClosedLater(ShareLinkStatus status, int expiresInHours)
+    {
+        var record = await Add(status, expiresInHours);
+        var next = new Movie { Id = Guid.NewGuid(), Name = "Next film", Tags = [Tag] };
+        _library.Setup(x => x.GetItemById(next.Id)).Returns(next);
+        record.PreviousItemId = record.ItemId;
+        record.ItemId = next.Id.ToString("D");
+        await _store.UpsertAsync(record);
+
+        await _cleanup.CleanupAsync(default);
+
+        Assert.Equal(["drama"], _movie.Tags);
+        Assert.Equal(expiresInHours > 0, next.Tags.Contains(Tag));
+        Assert.Null((await Read(record.Id)).PreviousItemId);
+    }
+
     [Fact]
     public async Task AFailedTeardownIsTriedAgain()
     {
