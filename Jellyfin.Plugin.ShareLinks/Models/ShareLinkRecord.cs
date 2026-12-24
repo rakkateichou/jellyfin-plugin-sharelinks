@@ -71,6 +71,12 @@ public sealed class ShareLinkRecord
     /// <summary>Gets or sets the last cleanup error, if any.</summary>
     public string? CleanupError { get; set; }
 
+    /// <summary>
+    /// Gets or sets the title a watch party has just moved on from, for as long as
+    /// its share tag still has to be removed.
+    /// </summary>
+    public string? PreviousItemId { get; set; }
+
     /// <summary>Gets or sets when the guest and tags of a finished link were removed for good.</summary>
     public DateTimeOffset? CleanedUpAtUtc { get; set; }
 

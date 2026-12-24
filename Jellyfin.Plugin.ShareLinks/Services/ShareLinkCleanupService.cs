@@ -190,9 +190,13 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
         var tagStillInUse = IsTagStillInUse(record, allRecords, now);
         if (!string.IsNullOrWhiteSpace(record.AllowedTag) && !tagStillInUse)
         {
-            var item = TryGetItem(record.ItemId);
-            if (item is not null)
+            foreach (var item in new[] { TryGetItem(record.ItemId), TryGetItem(record.PreviousItemId) })
             {
+                if (item is null)
+                {
+                    continue;
+                }
+
                 try
                 {
                     var removed = await _itemTagService.RemoveTagTreeAsync(item, record.AllowedTag!, cancellationToken).ConfigureAwait(false);
@@ -207,6 +211,11 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
         }
 
         record.CleanupError = errors.Count == 0 ? null : string.Join(" | ", errors);
+        if (errors.Count == 0 && !tagStillInUse)
+        {
+            record.PreviousItemId = null;
+        }
+
         // A failure, or a tag another link still needs, is worth another visit.
         record.CleanedUpAtUtc = errors.Count == 0 && !tagStillInUse ? now : null;
         await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
@@ -228,6 +237,19 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
 
         try
         {
+            // A watch party that moved on to another title without getting to
+            // close the one before it.
+            if (record.PreviousItemId is not null)
+            {
+                if (record.PreviousItemId != record.ItemId && TryGetItem(record.PreviousItemId) is { } previous)
+                {
+                    await _itemTagService.RemoveTagTreeAsync(previous, record.AllowedTag, cancellationToken).ConfigureAwait(false);
+                }
+
+                record.PreviousItemId = null;
+                await _store.UpdateAsync(record, cancellationToken).ConfigureAwait(false);
+            }
+
             if (await _itemTagService.EnsureTagTreeAsync(item, record.AllowedTag, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogWarning("ShareLinks: restored the lost tag of record {RecordId} on \"{ItemName}\".", record.Id, item.Name);
@@ -244,7 +266,7 @@ public sealed class ShareLinkCleanupService : IShareLinkCleanupService
         }
     }
 
-    private BaseItem? TryGetItem(string itemId)
+    private BaseItem? TryGetItem(string? itemId)
     {
         if (!Guid.TryParse(itemId, out var id))
         {

@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.ShareLinks.Configuration;
 using Jellyfin.Plugin.ShareLinks.Models;
+using Jellyfin.Plugin.ShareLinks.Security;
 using Jellyfin.Plugin.ShareLinks.Services;
 using Jellyfin.Plugin.ShareLinks.Storage;
 using MediaBrowser.Common.Plugins;
@@ -252,6 +253,12 @@ public sealed class ShareLinksController : ControllerBase
             if (!Guid.TryParse(request.PartyId.Trim(), out var parsedPartyId) || parsedPartyId == Guid.Empty)
             {
                 return BadRequest(new { error = "Invalid watch-party room id." });
+            }
+
+            if (GuestPluginApiGuard.Refuses(config, GuestPluginApiGuard.WatchPartyPluginId))
+            {
+                _logger.LogWarning("ShareLinks: party link rejected, guests may not reach JellyWatchParty.");
+                return Conflict(new { error = "Invited guests can't join yet. In the ShareLinks settings, tick JellyWatchParty under \"Plugin access for guests\"." });
             }
 
             partyId = parsedPartyId;

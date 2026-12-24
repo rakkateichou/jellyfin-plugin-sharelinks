@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.ShareLinks.Configuration;
 using Jellyfin.Plugin.ShareLinks.Services;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller.Library;
@@ -86,6 +87,13 @@ public sealed class GuestPluginApiGuard : IAsyncActionFilter
 
         return null;
     }
+
+    /// <summary>The watch-party plugin, whose API an invited guest needs to join a room.</summary>
+    public static readonly Guid WatchPartyPluginId = Guid.Parse("0f2fd0fd-09ff-4f49-9f1c-4a8f421a4b7d");
+
+    /// <summary>Whether guests would be refused the given plugin's API.</summary>
+    public static bool Refuses(PluginConfiguration config, Guid pluginId)
+        => config.GuestPluginApiGuardEnabled && !IsAllowedPlugin(config.GuestAllowedPluginIds, pluginId);
 
     private bool IsBlocked(ActionExecutingContext context)
     {

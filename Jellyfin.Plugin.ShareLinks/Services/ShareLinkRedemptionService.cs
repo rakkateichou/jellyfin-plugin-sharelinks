@@ -153,7 +153,7 @@ public sealed class ShareLinkRedemptionService
         // single viewer and keeps a stable id.
         if (!record.OneUse || string.IsNullOrWhiteSpace(record.DeviceId))
         {
-            record.DeviceId = Guid.NewGuid().ToString("N");
+            record.DeviceId = JellyfinGuestUserService.GuestDevicePrefix + Guid.NewGuid().ToString("N");
         }
 
         record.Status = ShareLinkStatus.Redeeming;
@@ -180,7 +180,7 @@ public sealed class ShareLinkRedemptionService
             {
                 Username = record.GuestUserName,
                 UserId = record.GuestUserId.Value,
-                App = JellyfinGuestUserService.GuestAppName,
+                App = JellyfinGuestUserService.WebClientAppName,
                 AppVersion = "1.0.0",
                 DeviceId = record.DeviceId,
                 DeviceName = "ShareLinks",
@@ -219,7 +219,7 @@ public sealed class ShareLinkRedemptionService
         var watchPartyRoomId = ResolveWatchPartyRoomId(request, record);
         return new ShareLinkRedemptionResult
         {
-            Html = BuildBootstrapHtml(request, authResult, landingItemId, watchPartyRoomId)
+            Html = BuildBootstrapHtml(request, authResult, record.DeviceId, landingItemId, watchPartyRoomId)
         };
     }
 
@@ -327,6 +327,7 @@ public sealed class ShareLinkRedemptionService
     private static string BuildBootstrapHtml(
         HttpRequest request,
         AuthenticationResult authResult,
+        string deviceId,
         Guid? itemId,
         Guid? watchPartyRoomId)
     {
@@ -357,6 +358,7 @@ public sealed class ShareLinkRedemptionService
         }
 
         var accessTokenJson = JsonSerializer.Serialize(authResult.AccessToken);
+        var deviceIdJson = JsonSerializer.Serialize(deviceId);
         var userIdJson = JsonSerializer.Serialize(authResult.User.Id.ToString("N"));
         var redirectUrlJson = JsonSerializer.Serialize(redirectUrl);
         var infoUrlJson = JsonSerializer.Serialize($"{pathBase}/System/Info/Public");
@@ -415,6 +417,9 @@ public sealed class ShareLinkRedemptionService
 
   try {
     localStorage.setItem("jellyfin_credentials", JSON.stringify(credentials));
+    // The web client has to report playback as the device this session was
+    // made for, or the server can't reach the player (see WebClientAppName).
+    localStorage.setItem("_deviceId2", {{deviceIdJson}});
     if (watchPartyRoomId) sessionStorage.removeItem('jwp_guest_closed');
   } catch (_) {
     // If storage is blocked the redirect lands on the login screen.

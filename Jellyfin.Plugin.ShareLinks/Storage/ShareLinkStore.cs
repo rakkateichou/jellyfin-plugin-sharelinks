@@ -96,10 +96,12 @@ public sealed class ShareLinkStore
             throw new ArgumentNullException(nameof(record));
         }
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Whoever asks for this has already changed tags or accounts to match,
+        // so a browser that closes its tab must not stop it halfway.
+        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            var records = await LoadUnlockedAsync(cancellationToken).ConfigureAwait(false);
+            var records = await LoadUnlockedAsync(CancellationToken.None).ConfigureAwait(false);
             if (record.Id == Guid.Empty)
             {
                 record.Id = Guid.NewGuid();
@@ -115,7 +117,7 @@ public sealed class ShareLinkStore
                 records.Add(record);
             }
 
-            await SortAndSaveUnlockedAsync(records, cancellationToken).ConfigureAwait(false);
+            await SortAndSaveUnlockedAsync(records, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -132,12 +134,12 @@ public sealed class ShareLinkStore
     /// <summary>Deletes a share-link record by id.</summary>
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            var records = await LoadUnlockedAsync(cancellationToken).ConfigureAwait(false);
+            var records = await LoadUnlockedAsync(CancellationToken.None).ConfigureAwait(false);
             records.RemoveAll(record => record.Id == id);
-            await SortAndSaveUnlockedAsync(records, cancellationToken).ConfigureAwait(false);
+            await SortAndSaveUnlockedAsync(records, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -165,10 +167,12 @@ public sealed class ShareLinkStore
             return (await JsonSerializer.DeserializeAsync<List<ShareLinkRecord>>(stream, JsonOptions, cancellationToken)
                 .ConfigureAwait(false)) ?? new List<ShareLinkRecord>();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "ShareLinks: could not read the record store.");
-            return new List<ShareLinkRecord>();
+            // Never carry on with an empty list: the next save would write it
+            // back and lose every link, with nobody left to remove the guests.
+            _logger.LogError(ex, "ShareLinks: could not read the record store at {Path}. Links are unavailable until it can be read.", _path);
+            throw;
         }
     }
 
